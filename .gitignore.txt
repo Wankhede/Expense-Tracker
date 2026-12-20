@@ -1,0 +1,6 @@
+.DS_Store
+Thumbs.db
+*.json
+*.csv
+*.xlsx
+*.xls

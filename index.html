@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal Cash Flow & EMI Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<div class="container">
+  <!-- Top Navigation Header -->
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">₹</div>
+      <div>
+        <h1>Cash Flow & EMI Tracker</h1>
+        <p class="subtitle">Offline-First • Multi-Book • Google Sheets Sync</p>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div id="syncBadge" class="sync-status-badge">
+        <span class="sync-dot"></span>
+        <span id="syncStatusText">Local Only</span>
+      </div>
+
+      <button type="button" id="btnUndo" class="btn-icon-edit" onclick="undoAction()" title="Undo (Ctrl+Z)" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 7v6h6"></path>
+          <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+        </svg>
+      </button>
+      
+      <button type="button" id="btnRedo" class="btn-icon-edit" onclick="redoAction()" title="Redo (Ctrl+Y)" disabled>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 7v6h-6"></path>
+          <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"></path>
+        </svg>
+      </button>
+
+      <button type="button" class="btn-sync" onclick="manualSyncToSheet()" title="Push active month to Google Sheet">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+        </svg>
+        <span>Push</span>
+      </button>
+
+      <button type="button" class="btn-action-alt btn-sm" onclick="pullDataFromGoogleSheet(true)" title="Fetch active month from Google Sheet">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="12" y1="15" x2="12" y2="3"></line>
+        </svg>
+        <span>Pull</span>
+      </button>
+
+      <button type="button" class="btn-icon-edit" onclick="enableSheetEdit()" title="Configure Google Sheet Link">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9"></path>
+          <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Collapsible URL Drawer -->
+  <div id="sheetConfigDrawer" class="sheet-config-drawer" style="display: none;">
+    <div class="config-input-group">
+      <label for="sheetUrlInput">Google Apps Script Web App URL</label>
+      <div class="input-action-row">
+        <input type="url" id="sheetUrlInput" placeholder="https://script.google.com/macros/s/.../exec" />
+        <button type="button" class="btn-primary" onclick="saveDirectConfig()">Save</button>
+        <button type="button" class="btn-secondary" onclick="cancelSheetEdit()">Cancel</button>
+      </div>
+    </div>
+    <small>Syncs the primary Cash Book directly to the matching month tab in your Google Sheet.</small>
+  </div>
+
+  <!-- Clean Context & Toolbar -->
+  <div class="toolbar-card">
+    <div class="toolbar-left">
+      <div class="control-pill">
+        <label for="bookSelect">Book</label>
+        <select id="bookSelect" onchange="switchBook(this.value)"></select>
+        <button type="button" class="btn-mini" onclick="addBook()" title="Create new cash book">+</button>
+        <button type="button" class="btn-mini" onclick="renameBook()" title="Rename active book">✎</button>
+        <button type="button" class="btn-mini" onclick="deleteBook()" title="Delete active book">×</button>
+      </div>
+
+      <div class="control-pill">
+        <label for="currentMonthPicker">Month</label>
+        <button type="button" class="btn-mini" onclick="stepMonth(-1)" title="Previous Month">‹</button>
+        <input type="month" id="currentMonthPicker" onchange="changeSelectedMonth(this.value)" />
+        <button type="button" class="btn-mini" onclick="stepMonth(1)" title="Next Month">›</button>
+      </div>
+    </div>
+
+    <div class="toolbar-right">
+      <input type="file" id="excelFileInput" accept=".xlsx, .xls, .csv" style="display: none;" onchange="handleExcelImport(event)" />
+      <input type="file" id="restoreInput" accept=".json" style="display: none;" onchange="restoreData(event)" />
+
+      <button type="button" class="btn-action-alt" onclick="copyMonthData()" title="Copy recurring & active EMIs from previous month">
+        ↻ Copy Recurring
+      </button>
+      <button type="button" class="btn-action-alt" onclick="document.getElementById('excelFileInput').click()">
+        📥 Import Excel/CSV
+      </button>
+      <button type="button" class="btn-action-alt" onclick="exportCsvForSheet()">
+        📤 Export CSV
+      </button>
+      <button type="button" class="btn-action-alt" onclick="backupData()" title="Download full JSON backup">
+        💾 Backup
+      </button>
+      <button type="button" id="btnUndoCopy" class="btn-action-alt" style="display:none; color:#f87171; border-color:#7f1d1d;" onclick="undoCopiedRecurring()" title="Remove only recurring items copied into this month">
+        ✕ Remove Copied
+      </button>
+      <button type="button" class="btn-action-alt" onclick="document.getElementById('restoreInput').click()" title="Restore from JSON backup">
+        📂 Restore
+      </button>
+    </div>
+  </div>
+
+  <!-- Monthly Summary Metric Cards -->
+  <div class="dashboard">
+    <div class="card card-income">
+      <div class="label">Month Income</div>
+      <div class="value" id="dispIncome">₹0</div>
+    </div>
+    <div class="card card-expense">
+      <div class="label">Month Expenses & EMIs</div>
+      <div class="value" id="dispExpense">₹0</div>
+    </div>
+    <div class="card card-remaining">
+      <div class="label">Balance Remaining</div>
+      <div class="value positive" id="dispRemaining">₹0</div>
+      <div class="card-sub" id="dispSavingsRate">0% saved</div>
+    </div>
+    <div class="card card-always">
+      <div class="label">"Always" Commitments</div>
+      <div class="value" id="dispAlways">0 items (₹0)</div>
+      <div class="card-sub" id="dispAlwaysShare">0% of income</div>
+    </div>
+  </div>
+
+  <!-- MAIN VIEW SWITCHER TABS -->
+  <div class="view-tabs-container">
+    <button type="button" class="view-tab-btn active" id="tabBtnTable" onclick="switchMainView('table')">
+      📋 Records & Entry
+    </button>
+    <button type="button" class="view-tab-btn" id="tabBtnAnalytics" onclick="switchMainView('analytics')">
+      📊 Analytics, Reports & EMI Timeline
+    </button>
+  </div>
+
+  <!-- ================= TAB 1: TABLE & ENTRY VIEW ================= -->
+  <div id="viewTableContainer" class="view-section">
+    <!-- Add / Edit Entry Form -->
+    <div class="section-box">
+      <div class="section-head">
+        <h2 id="formTitle">Add Entry</h2>
+        <span class="hint-text">Tip: Loan/EMI categories auto-tag as "Always"</span>
+      </div>
+
+      <form id="entryForm" class="entry-form-grid" onsubmit="handleFormSubmit(event)">
+        <div class="form-group span-2">
+          <label for="entryTitle">Description *</label>
+          <input type="text" id="entryTitle" placeholder="e.g. Salary, Home Loan, Bike EMI, Groceries" required />
+        </div>
+
+        <div class="form-group">
+          <label for="entryAmount">Amount (₹) *</label>
+          <input type="number" id="entryAmount" placeholder="0" min="1" step="any" required />
+        </div>
+
+        <div class="form-group">
+          <label for="entryCategory">Category</label>
+          <div class="inline-select-group">
+            <select id="entryCategory" onchange="autoSuggestAlways()"></select>
+            <button type="button" class="btn-inline-tool" onclick="addCategory()" title="Add custom category">+</button>
+            <button type="button" class="btn-inline-tool danger" onclick="deleteCategory()" title="Remove selected category">×</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="entryDate">Date</label>
+          <input type="date" id="entryDate" />
+        </div>
+
+        <div class="form-group">
+          <label for="entryMode">Payment Mode</label>
+          <select id="entryMode">
+            <option>UPI</option>
+            <option>Bank Transfer</option>
+            <option>Card</option>
+            <option>Cash</option>
+            <option>Cheque</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="entryEndMonth">End Month (EMIs)</label>
+          <input type="month" id="entryEndMonth" title="Optional: month when this EMI or recurring expense ends" />
+        </div>
+
+        <div class="form-group">
+          <label for="entryRemarks">Remarks</label>
+          <input type="text" id="entryRemarks" placeholder="Optional note" />
+        </div>
+
+        <div class="form-actions-bar span-full">
+          <label class="checkbox-container">
+            <input type="checkbox" id="entryIsAlways" />
+            <span>Tag as <strong>Always</strong> (Fixed Monthly Commitment)</span>
+          </label>
+
+          <div class="button-group">
+            <button type="button" id="cancelBtn" class="btn-secondary" style="display:none;" onclick="resetForm()">Cancel</button>
+            <button type="submit" id="submitBtn" class="btn-primary">Add Entry</button>
+          </div>
+        </div>
+      </form>
+    </div>
+
+    <!-- Records Table -->
+    <div class="section-box">
+      <div class="table-header-row">
+        <h2 id="tableHeading">Records for Selected Month</h2>
+        <div class="filter-tabs">
+          <button type="button" class="filter-btn active" onclick="setFilter('all', this)">All</button>
+          <button type="button" class="filter-btn" onclick="setFilter('income', this)">Income</button>
+          <button type="button" class="filter-btn" onclick="setFilter('expense', this)">Expenses/EMIs</button>
+          <button type="button" class="filter-btn" onclick="setFilter('always', this)">Always Only</button>
+        </div>
+      </div>
+
+      <div class="search-row">
+        <input type="search" id="searchBox" placeholder="Search description, remarks, or category..." oninput="render()" />
+        <select id="modeFilter" onchange="render()">
+          <option value="">All Payment Modes</option>
+          <option>UPI</option>
+          <option>Bank Transfer</option>
+          <option>Card</option>
+          <option>Cash</option>
+          <option>Cheque</option>
+        </select>
+      </div>
+
+      <div id="bulkActionBar" class="bulk-action-bar" style="display: none;">
+        <span id="bulkSelectedCount">0 selected</span>
+        <div class="bulk-actions-right">
+          <button type="button" class="btn-secondary" onclick="clearSelection()">Clear</button>
+          <button type="button" class="btn-action btn-delete" onclick="deleteSelectedEntries()">🗑 Delete Selected</button>
+        </div>
+      </div>
+
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-check">
+                <input type="checkbox" id="selectAllCheckbox" onchange="toggleSelectAll(this.checked)" title="Select all visible rows" />
+              </th>
+              <th class="col-actions" style="text-align: right;">Actions</th>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Category & Mode</th>
+              <th>End / Duration</th>
+              <th>Amount</th>
+              <th style="text-align: right;">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="transactionBody"></tbody>
+        </table>
+        <div id="emptyNotice" class="empty-state">No entries found for this month.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= TAB 2: ANALYTICS & REPORTS VIEW ================= -->
+  <div id="viewAnalyticsContainer" class="view-section" style="display: none;">
+    <!-- Period & Range Selector -->
+    <div class="analytics-filter-bar">
+      <div class="period-presets">
+        <button type="button" class="preset-btn active" data-period="month" onclick="setAnalyticsPeriod('month', this)">Active Month</button>
+        <button type="button" class="preset-btn" data-period="quarter" onclick="setAnalyticsPeriod('quarter', this)">Quarter</button>
+        <button type="button" class="preset-btn" data-period="fy" onclick="setAnalyticsPeriod('fy', this)">Financial Year</button>
+        <button type="button" class="preset-btn" data-period="cy" onclick="setAnalyticsPeriod('cy', this)">Calendar Year</button>
+        <button type="button" class="preset-btn" data-period="2yr" onclick="setAnalyticsPeriod('2yr', this)">Last 2 Years</button>
+        <button type="button" class="preset-btn" data-period="custom" onclick="setAnalyticsPeriod('custom', this)">Date A → Date B</button>
+      </div>
+
+      <div class="period-controls">
+        <!-- Quarter Selector -->
+        <div id="ctrlQuarter" class="dynamic-ctrl" style="display: none;">
+          <select id="quarterSelect" onchange="renderAnalyticsCharts()"></select>
+        </div>
+
+        <!-- Financial Year Selector -->
+        <div id="ctrlFY" class="dynamic-ctrl" style="display: none;">
+          <select id="fySelect" onchange="renderAnalyticsCharts()"></select>
+        </div>
+
+        <!-- Calendar Year Selector -->
+        <div id="ctrlCY" class="dynamic-ctrl" style="display: none;">
+          <select id="cySelect" onchange="renderAnalyticsCharts()"></select>
+        </div>
+
+        <!-- Custom Date A to B -->
+        <div id="ctrlCustom" class="dynamic-ctrl custom-range-inputs" style="display: none;">
+          <input type="date" id="customStartDate" onchange="renderAnalyticsCharts()" />
+          <span>to</span>
+          <input type="date" id="customEndDate" onchange="renderAnalyticsCharts()" />
+        </div>
+
+        <span id="analyticsRangeBadge" class="range-badge">Showing: 2026-12</span>
+      </div>
+    </div>
+
+    <!-- Period KPI Summary Strip -->
+    <div class="analytics-kpi-grid">
+      <div class="kpi-mini">
+        <span class="kpi-label">Period Income</span>
+        <span class="kpi-val text-success" id="anIncome">₹0</span>
+      </div>
+      <div class="kpi-mini">
+        <span class="kpi-label">Period Spend</span>
+        <span class="kpi-val text-danger" id="anExpense">₹0</span>
+      </div>
+      <div class="kpi-mini">
+        <span class="kpi-label">Net Cash Flow</span>
+        <span class="kpi-val text-primary" id="anNet">₹0</span>
+      </div>
+      <div class="kpi-mini">
+        <span class="kpi-label">Avg Monthly Spend</span>
+        <span class="kpi-val text-warning" id="anAvgSpend">₹0</span>
+      </div>
+    </div>
+
+    <!-- Charts Grid -->
+    <div class="analytics-grid">
+      <!-- Trend Chart -->
+      <div class="chart-card full-width">
+        <div class="chart-head">
+          <h3 id="trendChartTitle">Income vs Expense Trend</h3>
+          <span class="chart-sub" id="trendChartSub">Timeline comparison across selected period</span>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="chartTrend"></canvas>
+        </div>
+      </div>
+
+      <!-- Category Breakdown Chart -->
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3>Category Breakdown</h3>
+          <div class="mini-toggle">
+            <button type="button" class="mini-toggle-btn active" id="catTypeExp" onclick="setCatChartType('expense')">Expenses</button>
+            <button type="button" class="mini-toggle-btn" id="catTypeInc" onclick="setCatChartType('income')">Income</button>
+          </div>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="chartCategories"></canvas>
+        </div>
+      </div>
+
+      <!-- Category Ranked List with Share Bars -->
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3 id="catTableTitle">Top Categories by Spend</h3>
+          <span class="chart-sub" id="catTotalLabel">Total: ₹0</span>
+        </div>
+        <div id="categoryBreakdownList" class="cat-progress-list"></div>
+      </div>
+
+      <!-- Fixed vs Flexible Commitments -->
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3>Fixed ("Always") vs Discretionary Spend</h3>
+        </div>
+        <div class="chart-wrapper small-chart">
+          <canvas id="chartCommitments"></canvas>
+        </div>
+      </div>
+
+      <!-- Payment Mode Breakdown -->
+      <div class="chart-card">
+        <div class="chart-head">
+          <h3>Outflow by Payment Mode</h3>
+        </div>
+        <div class="chart-wrapper small-chart">
+          <canvas id="chartModes"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Upcoming EMI Payoff Tracker -->
+    <div class="section-box" style="margin-top: 18px;">
+      <div class="section-head">
+        <h2>🏦 Active EMI & Loan Payoff Timeline</h2>
+        <span class="hint-text" id="emiSummaryHint">Tracks remaining tenure & monthly relief when EMIs close</span>
+      </div>
+      <div id="emiTimelineContainer" class="emi-grid"></div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
